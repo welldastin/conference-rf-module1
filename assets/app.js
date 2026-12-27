@@ -1,6 +1,22 @@
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function demoApi(path, method, data={}) {
+  const read=k=>JSON.parse(localStorage.getItem('demo-'+k)||'[]'), save=(k,v)=>localStorage.setItem('demo-'+k,JSON.stringify(v));
+  const current=()=>JSON.parse(sessionStorage.getItem('demo-user')||'null'), set=u=>sessionStorage.setItem('demo-user',JSON.stringify(u));
+  const users=read('users'), requests=read('requests'), user=current();
+  if(path==='/session') return {user};
+  if(path==='/register') { if(users.some(u=>u.login.toLowerCase()===data.login.toLowerCase())) throw Error('Логин занят'); const u={id:Date.now(),login:data.login,fullname:data.fullname,password:data.password}; users.push(u);save('users',users);set({id:u.id,login:u.login,fullname:u.fullname});return {user:current()}; }
+  if(path==='/login') { const u=data.login==='Conf2027'&&data.password==='Demo77'?{admin:true,login:'Conf2027'}:users.find(u=>u.login===data.login&&u.password===data.password); if(!u) throw Error('Неверный логин или пароль');set({id:u.id,login:u.login,fullname:u.fullname,admin:u.admin});return {user:current()}; }
+  if(path==='/logout'){sessionStorage.removeItem('demo-user');return {ok:true};}
+  if(!user) throw Error('Войдите в аккаунт');
+  if(path==='/requests'&&method==='GET') return {requests:requests.filter(r=>r.user_id===user.id)};
+  if(path==='/requests'&&method==='POST'&&user.id){requests.push({id:Date.now(),user_id:user.id,full_name:user.fullname,room:data.room,start_date:data.date,payment_method:data.payment,status:'Новая'});save('requests',requests);return {ok:true};}
+  if(path==='/admin/requests'&&user.admin){if(method==='GET')return {requests};const r=requests.find(r=>r.id===data.id);if(!r)throw Error('Заявка не найдена');r.status=data.status;save('requests',requests);return {ok:true};}
+  if(path==='/reviews'){const r=requests.find(r=>r.id===data.id&&r.user_id===user.id&&r.status==='Завершено');if(!r||!data.body.trim())throw Error('Проверьте отзыв');r.review=data.body.trim();save('requests',requests);return {ok:true};}
+  throw Error('Нет доступа');
+}
 async function api(path, method='GET', data) {
+  if(location.protocol==='file:' || location.hostname.endsWith('github.io')) return demoApi(path,method,data);
   const res=await fetch('/api'+path,{method,headers:data?{'Content-Type':'application/json'}:{},body:data?JSON.stringify(data):undefined});
   const result=await res.json(); if(!res.ok) throw Error(result.error || 'Ошибка запроса'); return result;
 }

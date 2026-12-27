@@ -32,6 +32,7 @@ test('admin page exposes rows and status selector', () => {
   const html = read('admin.html');
   assert.match(html, /data-testid=["']admin-row["']/);
   assert.match(html, /data-testid=["']admin-status["']/);
+  assert.match(read('assets/app.js'), /data-testid=\\"admin-row\\"/);
 });
 
 test('database deliverables include schema, ER diagram, and ten SQL statements', () => {

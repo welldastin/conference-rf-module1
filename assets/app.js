@@ -1,66 +1,31 @@
-const DB = {
-  users: () => JSON.parse(localStorage.getItem('conf-users') || '[]'),
-  saveUsers: (value) => localStorage.setItem('conf-users', JSON.stringify(value)),
-  requests: () => JSON.parse(localStorage.getItem('conf-requests') || '[]'),
-  saveRequests: (value) => localStorage.setItem('conf-requests', JSON.stringify(value)),
-  current: () => JSON.parse(sessionStorage.getItem('conf-session') || 'null'),
-  setCurrent: (user) => sessionStorage.setItem('conf-session', JSON.stringify(user)),
-  logout: () => { sessionStorage.removeItem('conf-session'); location.href = 'login.html'; }
-};
-const showError = (form, name, message) => { const target = form.querySelector(`[data-error="${name}"]`); if (target) target.textContent = message; };
-const message = (form, text) => { const target = form.querySelector('#form-message'); if (target) target.textContent = text; };
-const valid = (input) => { input.setCustomValidity(''); if (!input.checkValidity()) { input.reportValidity(); return false; } return true; };
-const activeUser = () => DB.current();
-const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (char) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-
-const register = document.querySelector('#register-form');
-if (register) register.addEventListener('submit', (event) => {
-  event.preventDefault();
-  const data = Object.fromEntries(new FormData(register));
-  const rules = { login: /^[A-Za-z0-9]{6,}$/, password: /^.{8,}$/, fullname: /^[А-Яа-яЁё -]{5,}$/, phone: /^8\([0-9]{3}\)[0-9]{3}-[0-9]{2}-[0-9]{2}$/, email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/ };
-  let ok = true;
-  for (const [key, regex] of Object.entries(rules)) { const input = register.elements[key]; const good = regex.test((data[key] || '').trim()); input.setCustomValidity(good ? '' : 'Проверьте формат поля'); showError(register, key, good ? '' : 'Проверьте формат поля'); if (!good) { input.reportValidity(); ok = false; } }
-  if (!ok) return;
-  const users = DB.users();
-  if (users.some((user) => user.login.toLowerCase() === data.login.toLowerCase())) { showError(register, 'login', 'Этот логин уже занят'); message(register, 'Выберите другой логин.'); return; }
-  users.push({ login: data.login, password: data.password, fullname: data.fullname, phone: data.phone, email: data.email }); DB.saveUsers(users); DB.setCurrent({ login: data.login, fullname: data.fullname }); location.href = 'requests.html';
-});
-
-const loginForm = document.querySelector('#login-form');
-if (loginForm) loginForm.addEventListener('submit', (event) => {
-  event.preventDefault(); const data = Object.fromEntries(new FormData(loginForm));
-  if (!data.login || !data.password) { message(loginForm, 'Введите логин и пароль.'); return; }
-  if (data.login === 'Conf2027' && data.password === 'Demo77') { DB.setCurrent({ login: data.login, fullname: 'Администратор', admin: true }); location.href = 'admin.html'; return; }
-  const user = DB.users().find((item) => item.login === data.login && item.password === data.password);
-  if (!user) { message(loginForm, 'Неверный логин или пароль.'); return; }
-  DB.setCurrent({ login: user.login, fullname: user.fullname }); location.href = 'requests.html';
-});
-
-const requestForm = document.querySelector('#request-form');
-if (requestForm) {
-  const user = activeUser(); if (!user) location.href = 'login.html';
-  requestForm.addEventListener('submit', (event) => {
-    event.preventDefault(); const data = Object.fromEntries(new FormData(requestForm));
-    if (!data.room || !data.date || !data.payment) { message(requestForm, 'Заполните все поля заявки.'); return; }
-    if (new Date(`${data.date}T00:00:00`) < new Date(new Date().toDateString())) { message(requestForm, 'Выберите сегодняшнюю или будущую дату.'); return; }
-    const requests = DB.requests(); requests.push({ id: crypto.randomUUID(), login: user.login, fullname: user.fullname, room: data.room, date: data.date, payment: data.payment, status: 'Новая', review: '' }); DB.saveRequests(requests); location.href = 'requests.html';
-  });
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(path, method='GET', data) {
+  const res=await fetch('/api'+path,{method,headers:data?{'Content-Type':'application/json'}:{},body:data?JSON.stringify(data):undefined});
+  const result=await res.json(); if(!res.ok) throw Error(result.error || 'Ошибка запроса'); return result;
 }
-
-const requestList = document.querySelector('#requests-list');
-if (requestList) {
-  const user = activeUser(); if (!user) location.href = 'login.html';
-  const own = DB.requests().filter((item) => item.login === user.login);
-  requestList.innerHTML = own.length ? own.map((item) => `<article class="request-item"><div><strong>${escapeHtml(item.room)}</strong>${escapeHtml(item.date)}</div><div>${escapeHtml(item.payment)}</div><span class="pill ${item.status === 'Новая' ? 'new' : item.status === 'Завершено' ? 'done' : ''}">${escapeHtml(item.status)}</span><span>${item.review ? 'Отзыв сохранён' : ''}</span></article>`).join('') : '<p>Заявок пока нет. Создайте первую заявку на площадку.</p>';
-  const review = document.querySelector('#req-review'); const completed = own.find((item) => item.status === 'Завершено'); review.disabled = !completed; document.querySelector('#review-submit').disabled = !completed;
-  document.querySelector('#review-submit').addEventListener('click', () => { if (!completed || !review.value.trim()) { document.querySelector('#review-message').textContent = completed ? 'Напишите отзыв перед сохранением.' : 'Оставить отзыв можно после завершения мероприятия.'; return; } const all = DB.requests(); const target = all.find((item) => item.id === completed.id); target.review = review.value.trim(); DB.saveRequests(all); document.querySelector('#review-message').textContent = 'Отзыв сохранён.'; });
+function notice(form, text){ const el=form.querySelector('#form-message'); if(el) el.textContent=text; }
+function bindForm(selector, handler){const form=$(selector); if(!form)return; form.addEventListener('submit',async e=>{e.preventDefault(); notice(form,''); const data=Object.fromEntries(new FormData(form)); let valid=true; for(const input of form.querySelectorAll('input,select,textarea')){const error=form.querySelector(`[data-error="${input.name}"]`); if(error)error.textContent=input.validity.valid?'':input.validationMessage || 'Проверьте поле'; if(!input.validity.valid)valid=false;} if(!valid)return; try{await handler(data,form);}catch(err){notice(form,err.message);} });}
+bindForm('#register-form',async data=>{await api('/register','POST',data); location.href='requests.html';});
+bindForm('#login-form',async data=>{const {user}=await api('/login','POST',data); location.href=user.admin?'admin.html':'requests.html';});
+bindForm('#request-form',async data=>{await api('/requests','POST',data); location.href='requests.html';});
+async function init(){
+  const list=$('#requests-list'), admin=$('#admin-list'), form=$('#request-form');
+  if(!list&&!admin&&!form)return;
+  try {
+    const {user}=await api('/session'); if(!user || (admin&&!user.admin)){location.href='login.html';return;}
+    if(list){
+      const {requests}=await api('/requests');
+      list.innerHTML=requests.length?requests.map(r=>`<article class="request-item"><div><strong>${esc(r.room)}</strong>${esc(r.start_date)}</div><div>${esc(r.payment_method)}</div><span class="pill">${esc(r.status)}</span>${r.status==='Завершено'?`<button class="review-choice" data-id="${r.id}">${r.review?'Изменить отзыв':'Оставить отзыв'}</button>`:''}</article>`).join(''):'<p>Заявок пока нет. Создайте первую заявку.</p>';
+      const review=$('#req-review'), save=$('#review-submit'), msg=$('#review-message'); let selected=null;
+      review.disabled=true;save.disabled=true;
+      list.addEventListener('click',e=>{const b=e.target.closest('.review-choice');if(!b)return; selected=Number(b.dataset.id);review.value=requests.find(r=>r.id===selected)?.review||'';review.disabled=false;save.disabled=false;review.focus();});
+      save.addEventListener('click',async()=>{try{await api('/reviews','POST',{id:selected,body:review.value});msg.textContent='Отзыв сохранён.';}catch(e){msg.textContent=e.message;}});
+    }
+    if(admin){const {requests}=await api('/admin/requests'); admin.innerHTML=requests.length?requests.map(r=>`<article class="request-item" data-testid="admin-row"><div><strong>${esc(r.room)}</strong>${esc(r.full_name)} · ${esc(r.start_date)}</div><div>${esc(r.payment_method)}</div><label>Статус <select data-testid="admin-status" data-id="${r.id}">${['Новая','Мероприятие назначено','Завершено'].map(s=>`<option${s===r.status?' selected':''}>${s}</option>`).join('')}</select></label><span class="status-message" role="status"></span></article>`).join(''):'<p>Заявок пока нет.</p>';
+      admin.addEventListener('change',async e=>{const s=e.target;if(!s.matches('[data-testid="admin-status"]'))return;const r=requests.find(x=>x.id===Number(s.dataset.id)), msg=s.closest('article').querySelector('.status-message');try{await api('/admin/requests','PATCH',{id:r.id,status:s.value});r.status=s.value;msg.textContent='Сохранено';}catch(err){s.value=r.status;msg.textContent=err.message;}});
+    }
+  } catch(e){const target=list||admin||form;target.insertAdjacentText('beforeend','Не удалось загрузить данные: '+e.message);}
 }
-
-const adminList = document.querySelector('#admin-list');
-if (adminList) {
-  const user = activeUser(); if (!user || !user.admin) location.href = 'login.html';
-  const render = () => { const all = DB.requests(); adminList.innerHTML = all.length ? all.map((item) => `<article class="request-item" data-testid="admin-row"><div><strong>${escapeHtml(item.room)}</strong>${escapeHtml(item.fullname)} · ${escapeHtml(item.date)}</div><div>${escapeHtml(item.payment)}</div><label>Статус <select data-testid="admin-status" data-id="${escapeHtml(item.id)}"><option${item.status === 'Новая' ? ' selected' : ''}>Новая</option><option${item.status === 'Мероприятие назначено' ? ' selected' : ''}>Мероприятие назначено</option><option${item.status === 'Завершено' ? ' selected' : ''}>Завершено</option></select></label><span>${escapeHtml(item.review || '')}</span></article>`).join('') : '<p>Заявок пока нет.</p>'; };
-  render(); adminList.addEventListener('change', (event) => { if (!event.target.matches('[data-testid="admin-status"]')) return; const all = DB.requests(); const item = all.find((entry) => entry.id === event.target.dataset.id); if (item) { item.status = event.target.value; DB.saveRequests(all); } });
-}
-
-document.querySelectorAll('[data-logout]').forEach((button) => button.addEventListener('click', DB.logout));
+document.querySelectorAll('[data-logout]').forEach(b=>b.addEventListener('click',async e=>{e.preventDefault();await api('/logout','POST');location.href='login.html';}));
+init();
